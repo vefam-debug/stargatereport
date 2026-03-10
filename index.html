@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VeChain StarGate — Hayabusa Report</title>
+<link href="https://api.fontshare.com/v2/css?f[]=satoshi@700,500,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --vc-purple:       #7266FF;
+    --vc-dark:         #0C0A1F;
+    --vc-light-purple: #BDB8FF;
+    --vc-cool-gray:    #F1F1F4;
+    --vc-white:        #FCFCFD;
+    --surface:         #ffffff;
+    --border-light:    rgba(12,10,31,0.08);
+    --muted:           #7B789A;
+    --label:           #4E4B6A;
+    --card-glow:       0 2px 24px rgba(114,102,255,0.07);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--vc-cool-gray);
+    color: var(--vc-dark);
+    font-family: 'Inter', sans-serif;
+    width: 1440px;
+    margin: 0 auto;
+    overflow-x: hidden;
+  }
+
+  h1, .section-title, .chart-title, .kpi-value,
+  .header-tag, .section-badge, .kpi-label, .meta-label,
+  .footer-brand strong {
+    font-family: 'Satoshi', sans-serif;
+  }
+
+  /* ── LOADING OVERLAY ── */
+  #loading-overlay {
+    position: fixed; inset: 0; z-index: 999;
+    background: var(--vc-dark);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 24px;
+  }
+  #loading-overlay.hidden { display: none; }
+  .loader-logo {
+    font-family: 'Satoshi', sans-serif;
+    font-size: 22px; font-weight: 700; color: #fff; letter-spacing: -0.02em;
+  }
+  .loader-bar {
+    width: 240px; height: 2px;
+    background: rgba(255,255,255,0.1);
+    border-radius: 2px; overflow: hidden;
+  }
+  .loader-bar-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--vc-purple), var(--vc-light-purple));
+    border-radius: 2px;
+    transition: width 0.4s ease;
+  }
+  .loader-status {
+    font-size: 12px; color: rgba(189,184,255,0.6);
+    font-family: 'Inter', sans-serif; letter-spacing: 0.05em;
+  }
+
+  /* ── ERROR BANNER ── */
+  .error-banner {
+    background: rgba(114,102,255,0.08);
+    border: 1px solid rgba(114,102,255,0.2);
+    border-radius: 8px;
+    padding: 12px 20px;
+    font-size: 13px; color: var(--muted);
+    margin-bottom: 16px;
+    display: none;
+  }
+  .error-banner.visible { display: block; }
+
+  /* ── HEADER ── */
+  header {
+    padding: 64px 80px 48px;
+    background: var(--vc-dark);
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    position: relative; overflow: hidden;
+  }
+  header::before {
+    content: ''; position: absolute; top: -160px; right: -160px;
+    width: 600px; height: 600px;
+    background: radial-gradient(circle, rgba(114,102,255,0.18) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  header::after {
+    content: ''; position: absolute; bottom: -80px; left: 200px;
+    width: 400px; height: 400px;
+    background: radial-gradient(circle, rgba(189,184,255,0.08) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .header-tag {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: rgba(114,102,255,0.18);
+    border: 1px solid rgba(114,102,255,0.4);
+    border-radius: 100px; padding: 6px 16px;
+    font-size: 11px; font-weight: 600; letter-spacing: 0.12em;
+    text-transform: uppercase; color: var(--vc-light-purple);
+    margin-bottom: 24px;
+  }
+  .header-tag::before {
+    content: ''; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--vc-light-purple);
+    animation: blink 2s ease-in-out infinite;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  h1 {
+    font-size: 64px; font-weight: 700; line-height: 1.05;
+    letter-spacing: -0.03em;
+    background: linear-gradient(135deg, #ffffff 0%, #d0ccff 55%, var(--vc-light-purple) 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    background-clip: text; margin-bottom: 16px;
+  }
+  .header-meta { display: flex; gap: 32px; margin-top: 40px; }
+  .header-meta-item { display: flex; flex-direction: column; gap: 4px; }
+  .meta-label { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(189,184,255,0.5); }
+  .meta-value { font-size: 14px; font-weight: 500; color: rgba(255,255,255,0.9); font-family: 'Inter', sans-serif; }
+
+  /* ── KPI ROW ── */
+  .kpi-row {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: 1px; background: var(--border-light);
+    border-bottom: 1px solid var(--border-light);
+  }
+  .kpi-card {
+    background: var(--surface); padding: 40px;
+    position: relative; overflow: hidden;
+  }
+  .kpi-card::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+  }
+  .kpi-card.accent1::before { background: var(--vc-purple); }
+  .kpi-card.accent2::before { background: var(--vc-light-purple); }
+  .kpi-card.accent3::before { background: var(--vc-light-purple); }
+  .kpi-card.accent4::before { background: var(--vc-purple); }
+
+  .kpi-label { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-bottom: 14px; }
+  .kpi-value { font-size: 44px; font-weight: 700; line-height: 1; letter-spacing: -0.025em; margin-bottom: 10px; }
+  .kpi-card.accent1 .kpi-value,
+  .kpi-card.accent2 .kpi-value,
+  .kpi-card.accent3 .kpi-value { color: var(--vc-purple); }
+  .kpi-card.accent4 .kpi-value { color: var(--vc-dark); }
+
+  .kpi-delta {
+    font-size: 13px; font-weight: 500; color: var(--vc-light-purple);
+    display: inline-flex; align-items: center; gap: 4px;
+    font-family: 'Inter', sans-serif;
+  }
+  .kpi-delta.up::before { content: '↑ '; }
+  .kpi-delta.down::before { content: '↓ '; }
+
+  /* skeleton shimmer for KPIs */
+  .kpi-skeleton {
+    height: 44px; width: 120px;
+    background: linear-gradient(90deg, var(--vc-cool-gray) 25%, #e8e8ee 50%, var(--vc-cool-gray) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s infinite;
+    border-radius: 6px; margin-bottom: 10px;
+  }
+  @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+
+  /* ── SECTIONS ── */
+  .section {
+    padding: 64px 80px;
+    background: var(--vc-white);
+    border-bottom: 1px solid var(--border-light);
+  }
+  .section:nth-child(odd) { background: var(--vc-cool-gray); }
+  .section-header {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    margin-bottom: 48px;
+  }
+  .section-title { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; color: var(--vc-dark); }
+  .section-badge {
+    padding: 6px 14px; border-radius: 6px;
+    font-size: 10px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase;
+    white-space: nowrap; margin-top: 4px; font-family: 'Satoshi', sans-serif;
+  }
+  .badge-blue   { background: rgba(114,102,255,0.08); color: var(--vc-purple); border: 1px solid rgba(114,102,255,0.2); }
+  .badge-purple { background: rgba(189,184,255,0.18); color: var(--vc-purple); border: 1px solid rgba(114,102,255,0.18); }
+  .badge-light  { background: rgba(189,184,255,0.15); color: var(--vc-purple); border: 1px solid rgba(189,184,255,0.3); }
+
+  /* ── CHARTS ── */
+  .chart-wrap {
+    background: var(--surface); border: 1px solid var(--border-light);
+    border-radius: 12px; padding: 32px;
+    box-shadow: var(--card-glow); position: relative;
+  }
+  .chart-wrap canvas { display: block; }
+  .chart-title { font-size: 14px; font-weight: 600; color: var(--vc-dark); margin-bottom: 4px; }
+  .chart-sub   { font-size: 12px; color: var(--muted); margin-bottom: 24px; font-family: 'Inter', sans-serif; }
+
+  /* chart loading state */
+  .chart-loading {
+    position: absolute; inset: 0; border-radius: 12px;
+    background: var(--surface);
+    display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 12px;
+    transition: opacity 0.3s ease;
+  }
+  .chart-loading.hidden { opacity: 0; pointer-events: none; }
+  .chart-spinner {
+    width: 28px; height: 28px; border-radius: 50%;
+    border: 2px solid rgba(114,102,255,0.15);
+    border-top-color: var(--vc-purple);
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .chart-loading-label { font-size: 11px; color: var(--muted); font-family: 'Inter', sans-serif; }
+
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+
+  /* ── FOOTER ── */
+  footer {
+    padding: 40px 80px; background: var(--vc-dark);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .footer-brand { font-size: 13px; color: rgba(189,184,255,0.6); font-family: 'Inter', sans-serif; }
+  .footer-brand strong { color: #ffffff; font-family: 'Satoshi', sans-serif; }
+  .footer-right { display: flex; align-items: center; gap: 16px; }
+  .footer-date { font-size: 12px; color: rgba(189,184,255,0.5); font-family: 'Inter', sans-serif; }
+  .watermark {
+    font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+    color: rgba(189,184,255,0.5); padding: 6px 14px;
+    border: 1px solid rgba(114,102,255,0.3); border-radius: 100px;
+    font-family: 'Satoshi', sans-serif;
+  }
+  .live-dot {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; color: var(--vc-light-purple); font-family: 'Satoshi', sans-serif;
+  }
+  .live-dot::before {
+    content: ''; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--vc-purple); animation: blink 2s ease-in-out infinite;
+  }
+</style>
+</head>
+<body>
+
+<!-- ══ LOADING OVERLAY ══ -->
+<div id="loading-overlay">
+  <div class="loader-logo">VeChain StarGate</div>
+  <div class="loader-bar"><div class="loader-bar-fill" id="loader-fill"></div></div>
+  <div class="loader-status" id="loader-status">Connecting to indexer…</div>
+</div>
+
+<!-- ══ HEADER ══ -->
+<header>
+  <div class="header-tag">Live · Post-Hayabusa Analysis</div>
+  <h1>StarGate by VeChain<br>Performance Report</h1>
+  <div class="header-meta">
+    <div class="header-meta-item">
+      <span class="meta-label">Hard Fork</span>
+      <span class="meta-value">Hayabusa</span>
+    </div>
+    <div class="header-meta-item">
+      <span class="meta-label">Key Change</span>
+      <span class="meta-value">Fixed → Proportional VTHO Issuance</span>
+    </div>
+    <div class="header-meta-item">
+      <span class="meta-label">Data Source</span>
+      <span class="meta-value">VeChain StarGate Indexer API</span>
+    </div>
+    <div class="header-meta-item">
+      <span class="meta-label">Last Updated</span>
+      <span class="meta-value" id="last-updated">Loading…</span>
+    </div>
+  </div>
+</header>
+
+<!-- ══ KPI ROW ══ -->
+<div class="kpi-row">
+  <div class="kpi-card accent1">
+    <div class="kpi-label">Total VTHO Generated</div>
+    <div class="kpi-value" id="kpi-vtho-generated"><div class="kpi-skeleton"></div></div>
+    <div class="kpi-delta up" id="kpi-vtho-delta">vs. pre-Hayabusa rate</div>
+  </div>
+  <div class="kpi-card accent3">
+    <div class="kpi-label">Total VET Staked</div>
+    <div class="kpi-value" id="kpi-vet-staked"><div class="kpi-skeleton"></div></div>
+    <div class="kpi-delta up" id="kpi-vet-delta">since inception</div>
+  </div>
+  <div class="kpi-card accent2">
+    <div class="kpi-label">Total VET Delegated</div>
+    <div class="kpi-value" id="kpi-vet-delegated"><div class="kpi-skeleton"></div></div>
+    <div class="kpi-delta up" id="kpi-delegated-delta">of total staked</div>
+  </div>
+  <div class="kpi-card accent4">
+    <div class="kpi-label">Total NFT Holders</div>
+    <div class="kpi-value" id="kpi-nft-holders"><div class="kpi-skeleton"></div></div>
+    <div class="kpi-delta up" id="kpi-holders-delta">unique wallets</div>
+  </div>
+</div>
+
+<!-- ══ VTHO EMISSION ══ -->
+<div class="section">
+  <div class="section-header">
+    <div class="section-title">VTHO Emission Dynamics</div>
+    <div class="section-badge badge-blue">Key Mechanism Change</div>
+  </div>
+  <div class="two-col">
+    <div class="chart-wrap">
+      <div class="chart-title">VTHO Generated (Weekly)</div>
+      <div class="chart-sub">Emission rising proportionally as more VET gets staked</div>
+      <div class="chart-loading" id="load-vthoGenerated"><div class="chart-spinner"></div><div class="chart-loading-label">Fetching data…</div></div>
+      <canvas id="vthoGenerated" height="220"></canvas>
+    </div>
+    <div class="chart-wrap">
+      <div class="chart-title">VTHO Claimed (Weekly)</div>
+      <div class="chart-sub">Rewards claimed by stakers over time</div>
+      <div class="chart-loading" id="load-vthoClaimed"><div class="chart-spinner"></div><div class="chart-loading-label">Fetching data…</div></div>
+      <canvas id="vthoClaimed" height="220"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- ══ VET STAKING ══ -->
+<div class="section">
+  <div class="section-header">
+    <div class="section-title">VET Staking Growth</div>
+    <div class="section-badge badge-light">↑ Strong Growth Trend</div>
+  </div>
+  <div class="two-col">
+    <div class="chart-wrap">
+      <div class="chart-title">Total Staked VET</div>
+      <div class="chart-sub">Cumulative VET locked in Stargate staking</div>
+      <div class="chart-loading" id="load-vetStaked"><div class="chart-spinner"></div><div class="chart-loading-label">Fetching data…</div></div>
+      <canvas id="vetStaked" height="220"></canvas>
+    </div>
+    <div class="chart-wrap">
+      <div class="chart-title">Total Delegated VET</div>
+      <div class="chart-sub">VET delegated to validators over time</div>
+      <div class="chart-loading" id="load-vetDelegated"><div class="chart-spinner"></div><div class="chart-loading-label">Fetching data…</div></div>
+      <canvas id="vetDelegated" height="220"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- ══ DELEGATION & HOLDERS ══ -->
+<div class="section">
+  <div class="section-header">
+    <div class="section-title">NFT Delegation & Holder Growth</div>
+    <div class="section-badge badge-purple">Community Adoption</div>
+  </div>
+  <div class="two-col" style="margin-bottom:24px">
+    <div class="chart-wrap">
+      <div class="chart-title">NFT Holders (Weekly)</div>
+      <div class="chart-sub">Unique wallets holding Stargate NFTs</div>
+      <div class="chart-loading" id="load-nftHolders"><div class="chart-spinner"></div><div class="chart-loading-label">Fetching data…</div></div>
+      <canvas id="nftHolders" height="220"></canvas>
+    </div>
+    <div class="chart-wrap">
+      <div class="chart-title">VTHO Generated vs. Claimed</div>
+      <div class="chart-sub">Generated supply vs. actual claiming activity</div>
+      <div class="chart-loading" id="load-rewardsCombined"><div class="chart-spinner"></div><div class="chart-loading-label">Fetching data…</div></div>
+      <canvas id="rewardsCombined" height="220"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- ══ FOOTER ══ -->
+<footer>
+  <div class="footer-brand"><strong>VeChain StarGate</strong> — Post-Hayabusa Report</div>
+  <div class="footer-right">
+    <div class="live-dot">Live Data</div>
+    <div class="watermark">VeWorld Indexer API</div>
+  </div>
+</footer>
+
+<script>
+// ═══════════════════════════════════════════════
+// CONFIG
+// ═══════════════════════════════════════════════
+const BASE = 'https://indexer.mainnet.vechain.org';
+
+Chart.defaults.color = '#7B789A';
+Chart.defaults.font.family = "'Inter', sans-serif";
+Chart.defaults.font.size = 11;
+
+function gridOpts() { return { color: 'rgba(12,10,31,0.05)', drawBorder: false }; }
+function tickOpts() { return { color: '#7B789A', padding: 8 }; }
+
+// ═══════════════════════════════════════════════
+// LOADER PROGRESS
+// ═══════════════════════════════════════════════
+let progress = 0;
+const TOTAL_STEPS = 6;
+
+function setProgress(step, label) {
+  progress = Math.round((step / TOTAL_STEPS) * 100);
+  document.getElementById('loader-fill').style.width = progress + '%';
+  document.getElementById('loader-status').textContent = label;
+}
+
+function hideLoader() {
+  document.getElementById('loading-overlay').classList.add('hidden');
+}
+
+function hideChartLoader(id) {
+  const el = document.getElementById('load-' + id);
+  if (el) el.classList.add('hidden');
+}
+
+// ═══════════════════════════════════════════════
+// FETCH HELPER
+// ═══════════════════════════════════════════════
+async function apiFetch(path, params = {}) {
+  const url = new URL(BASE + path);
+  Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
+  const res = await fetch(url.toString());
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${path}`);
+  return res.json();
+}
+
+// ═══════════════════════════════════════════════
+// FORMAT HELPERS
+// ═══════════════════════════════════════════════
+function fmtVTHO(val) {
+  if (val >= 1e9) return (val / 1e9).toFixed(2) + 'B';
+  if (val >= 1e6) return (val / 1e6).toFixed(1) + 'M';
+  return val.toLocaleString();
+}
+function fmtVET(val) {
+  if (val >= 1e9) return (val / 1e9).toFixed(2) + 'B';
+  if (val >= 1e6) return (val / 1e6).toFixed(1) + 'M';
+  return val.toLocaleString();
+}
+function fmtNum(val) {
+  return Number(val).toLocaleString();
+}
+
+// Parse weekly data — expects array of objects with a timestamp + value field
+function extractSeries(data, valueKey) {
+  // API may return { data: [...] } or directly an array
+  const rows = Array.isArray(data) ? data : (data.data || data.items || data.records || []);
+  return rows.map(row => ({
+    label: formatWeekLabel(row.timestamp || row.week || row.date || row.period),
+    value: parseFloat(row[valueKey] ?? row.value ?? row.amount ?? 0)
+  }));
+}
+
+function formatWeekLabel(ts) {
+  if (!ts) return '';
+  // Unix timestamp (seconds or ms)
+  const ms = ts > 1e12 ? ts : ts * 1000;
+  const d = new Date(ms);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+// ═══════════════════════════════════════════════
+// CHART BUILDERS
+// ═══════════════════════════════════════════════
+function buildLine(id, labels, data, opts = {}) {
+  hideChartLoader(id);
+  return new Chart(document.getElementById(id), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: opts.label || '',
+        data,
+        borderColor: opts.color || '#7266FF',
+        backgroundColor: opts.fill || 'rgba(114,102,255,0.08)',
+        borderWidth: 2.5,
+        fill: true,
+        tension: 0.4,
+        pointBackgroundColor: opts.color || '#7266FF',
+        pointRadius: 4, pointHoverRadius: 6,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: gridOpts(), ticks: tickOpts() },
+        y: { grid: gridOpts(), ticks: { ...tickOpts(), callback: opts.yFmt || (v => v) } }
+      }
+    }
+  });
+}
+
+function buildBar(id, labels, data, opts = {}) {
+  hideChartLoader(id);
+  return new Chart(document.getElementById(id), {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: opts.label || '',
+        data,
+        backgroundColor: opts.colors || labels.map((_, i) => `rgba(114,102,255,${0.4 + i * 0.04})`),
+        borderRadius: 5,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: gridOpts(), ticks: tickOpts() },
+        y: { grid: gridOpts(), ticks: { ...tickOpts(), callback: opts.yFmt || (v => v) } }
+      }
+    }
+  });
+}
+
+function buildDualBar(id, labels, datasets, opts = {}) {
+  hideChartLoader(id);
+  return new Chart(document.getElementById(id), {
+    type: 'bar',
+    data: { labels, datasets },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: true, labels: { color: '#7B789A', usePointStyle: true, padding: 16 } } },
+      scales: {
+        x: { grid: gridOpts(), ticks: tickOpts() },
+        y: { grid: gridOpts(), ticks: { ...tickOpts(), callback: opts.yFmt || (v => v) } }
+      }
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════
+// MAIN DATA LOAD
+// ═══════════════════════════════════════════════
+async function loadAll() {
+  try {
+    // ── 1. VTHO Generated weekly ──
+    setProgress(0, 'Loading VTHO generation data…');
+    const vthoGenData = await apiFetch('/api/v1/stargate/vtho-generated/WEEK', { size: 52, direction: 'ASC' });
+    const vthoGenRows = Array.isArray(vthoGenData) ? vthoGenData : (vthoGenData.data || vthoGenData.items || vthoGenData.records || []);
+    const vthoGenLabels = vthoGenRows.map(r => formatWeekLabel(r.timestamp || r.week || r.date));
+    const vthoGenVals   = vthoGenRows.map(r => parseFloat(r.vthoGenerated ?? r.amount ?? r.value ?? 0) / 1e6);
+
+    buildLine('vthoGenerated', vthoGenLabels, vthoGenVals, {
+      label: 'VTHO Generated (M)',
+      yFmt: v => v.toFixed(1) + 'M'
+    });
+
+    // KPI: total VTHO generated (all-time)
+    setProgress(1, 'Loading VTHO totals…');
+    const vthoTotal = await apiFetch('/api/v1/stargate/total-vtho-generated');
+    const vthoTotalVal = parseFloat(vthoTotal.vthoGenerated ?? vthoTotal.total ?? vthoTotal.amount ?? vthoTotal.value ?? 0);
+    document.getElementById('kpi-vtho-generated').textContent = fmtVTHO(vthoTotalVal);
+
+    // ── 2. VTHO Claimed weekly ──
+    const vthoClaimedData = await apiFetch('/api/v1/stargate/vtho-claimed/WEEK', { size: 52, direction: 'ASC' });
+    const vthoClaimedRows = Array.isArray(vthoClaimedData) ? vthoClaimedData : (vthoClaimedData.data || vthoClaimedData.items || vthoClaimedData.records || []);
+    const vthoClaimedLabels = vthoClaimedRows.map(r => formatWeekLabel(r.timestamp || r.week || r.date));
+    const vthoClaimedVals   = vthoClaimedRows.map(r => parseFloat(r.vthoClaimed ?? r.amount ?? r.value ?? 0) / 1e6);
+
+    buildLine('vthoClaimed', vthoClaimedLabels, vthoClaimedVals, {
+      label: 'VTHO Claimed (M)',
+      color: '#BDB8FF',
+      fill: 'rgba(189,184,255,0.07)',
+      yFmt: v => v.toFixed(1) + 'M'
+    });
+
+    // VTHO total claimed
+    const vthoClaimedTotal = await apiFetch('/api/v1/stargate/total-vtho-claimed');
+    const vthoClaimedTotalVal = parseFloat(vthoClaimedTotal.vthoClaimed ?? vthoClaimedTotal.total ?? vthoClaimedTotal.amount ?? 0);
+    document.getElementById('kpi-vtho-delta').textContent =
+      fmtVTHO(vthoClaimedTotalVal) + ' claimed total';
+
+    // ── 3. VET Staked weekly ──
+    setProgress(2, 'Loading staking data…');
+    const vetStakedData = await apiFetch('/api/v1/stargate/vet-staked/WEEK', { size: 52, direction: 'ASC' });
+    const vetStakedRows = Array.isArray(vetStakedData) ? vetStakedData : (vetStakedData.data || vetStakedData.items || vetStakedData.records || []);
+    const vetStakedLabels = vetStakedRows.map(r => formatWeekLabel(r.timestamp || r.week || r.date));
+    const vetStakedVals   = vetStakedRows.map(r => parseFloat(r.vetStaked ?? r.amount ?? r.value ?? 0) / 1e9);
+
+    buildLine('vetStaked', vetStakedLabels, vetStakedVals, {
+      label: 'VET Staked (B)',
+      yFmt: v => v.toFixed(2) + 'B'
+    });
+
+    // KPI: total VET staked
+    const vetStakedTotal = await apiFetch('/api/v1/stargate/total-vet-staked');
+    const vetStakedTotalVal = parseFloat(vetStakedTotal.vetStaked ?? vetStakedTotal.total ?? vetStakedTotal.amount ?? 0);
+    document.getElementById('kpi-vet-staked').textContent = fmtVET(vetStakedTotalVal);
+
+    // ── 4. VET Delegated weekly ──
+    setProgress(3, 'Loading delegation data…');
+    const vetDelegatedData = await apiFetch('/api/v1/stargate/vet-delegated/WEEK', { size: 52, direction: 'ASC' });
+    const vetDelegatedRows = Array.isArray(vetDelegatedData) ? vetDelegatedData : (vetDelegatedData.data || vetDelegatedData.items || vetDelegatedData.records || []);
+    const vetDelegatedLabels = vetDelegatedRows.map(r => formatWeekLabel(r.timestamp || r.week || r.date));
+    const vetDelegatedVals   = vetDelegatedRows.map(r => parseFloat(r.vetDelegated ?? r.amount ?? r.value ?? 0) / 1e9);
+
+    buildLine('vetDelegated', vetDelegatedLabels, vetDelegatedVals, {
+      label: 'VET Delegated (B)',
+      color: '#BDB8FF',
+      fill: 'rgba(189,184,255,0.08)',
+      yFmt: v => v.toFixed(2) + 'B'
+    });
+
+    // KPI: total VET delegated
+    const vetDelegatedTotal = await apiFetch('/api/v1/stargate/total-vet-delegated');
+    const vetDelegatedTotalVal = parseFloat(vetDelegatedTotal.vetDelegated ?? vetDelegatedTotal.total ?? vetDelegatedTotal.amount ?? 0);
+    document.getElementById('kpi-vet-delegated').textContent = fmtVET(vetDelegatedTotalVal);
+
+    // Delegation % of staked
+    if (vetStakedTotalVal > 0) {
+      const delegPct = ((vetDelegatedTotalVal / vetStakedTotalVal) * 100).toFixed(1);
+      document.getElementById('kpi-delegated-delta').textContent = delegPct + '% of total staked';
+    }
+
+    // ── 5. NFT Holders weekly ──
+    setProgress(4, 'Loading NFT holder data…');
+    const nftHoldersData = await apiFetch('/api/v1/stargate/nft-holders/WEEK', { size: 52, direction: 'ASC' });
+    const nftHoldersRows = Array.isArray(nftHoldersData) ? nftHoldersData : (nftHoldersData.data || nftHoldersData.items || nftHoldersData.records || []);
+    const nftHoldersLabels = nftHoldersRows.map(r => formatWeekLabel(r.timestamp || r.week || r.date));
+    const nftHoldersVals   = nftHoldersRows.map(r => parseInt(r.holders ?? r.nftHolders ?? r.count ?? r.value ?? 0));
+
+    buildBar('nftHolders', nftHoldersLabels, nftHoldersVals, {
+      label: 'NFT Holders',
+      yFmt: v => v.toLocaleString()
+    });
+
+    // KPI: total NFT holders
+    const nftHoldersTotal = await apiFetch('/api/v1/stargate/nft-holders');
+    const nftHoldersTotalVal = parseInt(nftHoldersTotal.holders ?? nftHoldersTotal.nftHolders ?? nftHoldersTotal.total ?? nftHoldersTotal.count ?? 0);
+    document.getElementById('kpi-nft-holders').textContent = fmtNum(nftHoldersTotalVal);
+    document.getElementById('kpi-holders-delta').textContent = 'unique wallets';
+
+    // ── 6. Combined VTHO generated vs claimed ──
+    setProgress(5, 'Composing charts…');
+
+    // Align both series on same labels (use generated labels as reference)
+    const combinedLabels = vthoGenLabels;
+    const claimedAligned = combinedLabels.map((lbl, i) => vthoClaimedVals[i] ?? 0);
+
+    buildDualBar('rewardsCombined', combinedLabels, [
+      { label: 'VTHO Generated', data: vthoGenVals, backgroundColor: 'rgba(114,102,255,0.45)', borderRadius: 4 },
+      { label: 'VTHO Claimed',   data: claimedAligned, backgroundColor: 'rgba(189,184,255,0.75)', borderRadius: 4 },
+    ], { yFmt: v => v.toFixed(1) + 'M' });
+
+    // ── Update last-updated timestamp ──
+    document.getElementById('last-updated').textContent =
+      new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+    setProgress(6, 'Done');
+    setTimeout(hideLoader, 400);
+
+  } catch (err) {
+    console.error('API error:', err);
+    document.getElementById('loader-status').textContent = '⚠ Could not connect to indexer. Check CORS or network.';
+    document.getElementById('loader-fill').style.background = 'rgba(189,184,255,0.4)';
+
+    // Still hide after a moment so user sees the (empty) page
+    setTimeout(hideLoader, 3000);
+  }
+}
+
+loadAll();
+</script>
+</body>
+</html>
